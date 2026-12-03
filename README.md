@@ -1,20 +1,20 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
-</div>
+# Ontmasker de Voedselfabel
 
-# Run and deploy your AI Studio app
+Een bronnenlab in vier stappen: kies een uitspraak, verzamel twee bronnen, check ze, en download een poster met je conclusie. De app geeft vooraf geen verdict, doet geen AI-zoekopdracht en slaat geen leerlingwerk online op. Startlinks staan in `services/researchData.ts`. Ze zijn hulpmiddelen om een uitspraak te onderzoeken, geen medisch advies. De optionele oefenvragen gaan over brongebruik, niet over persoonlijke gezondheid.
 
-This contains everything you need to run your app locally.
+## Starten
 
-View your app in AI Studio: https://ai.studio/apps/drive/1nVy5FhAmm9gp3tfdpW3dWzzqt-Jtz-K7
+```sh
+npm ci
+npm run dev
+npm run build
+npm run preview
+```
 
-## Run Locally
+Netlify publiceert de gebundelde website uit `dist`. Alle vormgeving en illustraties worden met de website meegeleverd; geen styling-CDN nodig.
 
-**Prerequisites:**  Node.js
+## Waarop is de opknapbeurt getest?
 
-
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+1. **Lesroute:** in de oude versie kregen leerlingen een gesimuleerde zoekactie, het antwoord vooraf en een automatisch betrouwbaarheidsoordeel. Het nieuwe pad gebruikt neutrale onderzoeksvragen, bruikbare startlinks en een eigen oordeel met twijfeloptie. Chromium: inhoud en stapnavigatie, check op ongeldige en dubbel ingevoerde links, twee bronnen vereist, drie vinkjes leveren niet automatisch een oordeel op, oefenvragen met feedback.
+2. **Interactie:** na de eerste routecontrole is de focusoverdracht naar de volgende stap vast gemaakt. Teruggaan vanaf de poster opent meteen de conclusie en bewaart de bewerkte poster. Opnieuw beginnen vraagt een bevestiging.
+3. **Mobiel en afwerking:** controle op 320 en 390 px en 1440 px, compacte stapbalk, ook op mobiel een illustratiedetail, bronlinks herkenbaar voor schermlezers en extra waarschuwing bij bronwissels. Het volledige pad doorlopen en een werkelijke, leesbare PNG-download gecontroleerd.

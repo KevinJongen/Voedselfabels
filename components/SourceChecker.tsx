@@ -1,248 +1,157 @@
-import React, { useState } from 'react';
-import { GroundingSource, EvaluatedSource } from '../types';
-import { ShieldCheck, ShieldAlert, BookOpen, User, DollarSign, FileText, Info } from 'lucide-react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
+import { ArrowLeft, ArrowRight, BookOpen, ChevronDown, ExternalLink, HelpCircle, ScanSearch } from 'lucide-react';
+import { GroundingSource, EvaluatedSource, Verdict } from '../types';
+import { sourceKey } from '../services/researchData';
 
 interface SourceCheckerProps {
   selectedSources: GroundingSource[];
-  onComplete: (evaluated: EvaluatedSource[], conclusion: string, verdict: 'FACT' | 'FICTION' | 'NUANCED') => void;
+  initialEvaluations: EvaluatedSource[];
+  initialConclusion: string;
+  initialVerdict: Verdict | null;
+  showConclusion: boolean;
+  onComplete: (evaluated: EvaluatedSource[], conclusion: string, verdict: Verdict) => void;
+  onBack: (evaluated: EvaluatedSource[], conclusion: string, verdict: Verdict | null) => void;
   mythTitle: string;
 }
 
-export const SourceChecker: React.FC<SourceCheckerProps> = ({ selectedSources, onComplete, mythTitle }) => {
-  const [activeIndex, setActiveIndex] = useState(0);
-  const [evaluations, setEvaluations] = useState<EvaluatedSource[]>(
-    selectedSources.map(s => ({ ...s, authorCheck: false, commercialCheck: false, evidenceCheck: false, isReliable: false, notes: '' }))
-  );
-  const [finalConclusion, setFinalConclusion] = useState('');
-  const [verdict, setVerdict] = useState<'FACT' | 'FICTION' | 'NUANCED'>('NUANCED');
+const criteria = [
+  { key: 'authorCheck', title: 'Wie zegt dit?', body: 'Ik heb gevonden wie de tekst maakte en wat diegene van dit onderwerp weet.' },
+  { key: 'commercialCheck', title: 'Waarom staat dit online?', body: 'Ik heb gekeken of de bron wil uitleggen, overtuigen of iets verkopen.' },
+  { key: 'evidenceCheck', title: 'Welk bewijs staat erbij?', body: 'Ik heb gekeken of er een onderzoek of een controleerbare verwijzing staat.' },
+] as const;
 
-  const currentSource = evaluations[activeIndex];
+const prompts = [
+  {
+    question: 'Een filmpje zegt: “Bij mij werkte het.” Wat doe je?',
+    answers: ['Ik zoek ook onderzoek bij meer mensen.', 'Ik neem het over; het werkte immers één keer.', 'Ik kijk alleen of de video veel likes heeft.'],
+    correct: 0,
+    feedback: 'Eén ervaring kan echt zijn, maar vertelt nog niet of iets ook bij anderen werkt.',
+  },
+  {
+    question: 'Een site legt iets uit én verkoopt het product. Wat is slim?',
+    answers: ['Ik vertrouw alles als de pagina er netjes uitziet.', 'Ik vergelijk de uitleg met een bron die het product niet verkoopt.', 'Ik tel de reacties en volg de meerderheid.'],
+    correct: 1,
+    feedback: 'De verkoper heeft belang bij de verkoop. Een andere afzender helpt om de belofte te controleren.',
+  },
+];
 
-  // Handle generic updates (notes, manual override of reliability)
-  const updateEvaluation = (field: keyof EvaluatedSource, value: any) => {
-    const newEvaluations = [...evaluations];
-    newEvaluations[activeIndex] = { ...newEvaluations[activeIndex], [field]: value };
-    setEvaluations(newEvaluations);
-  };
+const verdicts: { value: Verdict; label: string }[] = [
+  { value: 'FACT', label: 'Klopt' }, { value: 'FICTION', label: 'Klopt niet' }, { value: 'NUANCED', label: 'Niet zo simpel' },
+];
 
-  // Handle checklist updates with auto-reliability logic
-  const toggleCriteria = (criteria: 'authorCheck' | 'commercialCheck' | 'evidenceCheck') => {
-    const newEvaluations = [...evaluations];
-    const source = newEvaluations[activeIndex];
-    
-    // Toggle the specific criteria
-    source[criteria] = !source[criteria];
+export const SourceChecker: React.FC<SourceCheckerProps> = ({ selectedSources, initialEvaluations, initialConclusion, initialVerdict, showConclusion, onBack, onComplete, mythTitle }) => {
+  const [active, setActive] = useState(0);
+  const [phase, setPhase] = useState<'sources' | 'conclusion'>(showConclusion ? 'conclusion' : 'sources');
+  const [evaluations, setEvaluations] = useState<EvaluatedSource[]>(() => selectedSources.map(source => {
+    const saved = initialEvaluations.find(item => sourceKey(item.url) === sourceKey(source.url));
+    return saved ? { ...saved, ...source } : { ...source, authorCheck: false, commercialCheck: false, evidenceCheck: false, judgment: null, notes: '' };
+  }));
+  const [conclusion, setConclusion] = useState(initialConclusion);
+  const [verdict, setVerdict] = useState<Verdict | null>(initialVerdict);
+  const [answers, setAnswers] = useState<Record<number, number>>({});
+  const heading = useRef<HTMLHeadingElement>(null);
+  const moved = useRef(false);
+  const source = evaluations[active];
 
-    // Calculate score based on the new state
-    let score = 0;
-    if (source.authorCheck) score++;
-    if (source.commercialCheck) score++;
-    if (source.evidenceCheck) score++;
+  useLayoutEffect(() => {
+    if (!moved.current) { moved.current = true; return; }
+    heading.current?.focus({ preventScroll: true });
+    window.scrollTo({ top: 0 });
+  }, [active, phase]);
+  function update(patch: Partial<EvaluatedSource>) { setEvaluations(current => current.map((item, index) => index === active ? { ...item, ...patch } : item)); }
+  if (!source) return <button className="quiet" onClick={() => onBack(evaluations, conclusion, verdict)}>Terug naar de bronnen</button>;
 
-    // Auto-set reliability: 2 or more checks = Reliable
-    source.isReliable = score >= 2;
-
-    setEvaluations(newEvaluations);
-  };
-
-  const handleNext = () => {
-    if (activeIndex < evaluations.length - 1) {
-      setActiveIndex(activeIndex + 1);
-    }
-  };
-
-  const handlePrev = () => {
-    if (activeIndex > 0) {
-      setActiveIndex(activeIndex - 1);
-    }
-  };
-
-  const allDone = activeIndex === evaluations.length - 1;
-
-  const handleSubmit = () => {
-    onComplete(evaluations, finalConclusion, verdict);
-  };
-
+  const checked = evaluations.filter(item => item.judgment !== null).length;
   return (
-    <div className="max-w-4xl mx-auto p-6 space-y-8">
-      {/* Progress */}
-      <div className="flex items-center space-x-2 text-sm font-medium text-slate-500 mb-4">
-        <span>Bron {activeIndex + 1} van {evaluations.length}</span>
-        <div className="h-2 flex-1 bg-slate-200 rounded-full overflow-hidden">
-          <div 
-            className="h-full bg-purple-500 transition-all duration-300"
-            style={{ width: `${((activeIndex + 1) / evaluations.length) * 100}%` }}
-          />
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-        {/* Source Card */}
-        <div className="space-y-6">
-          <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100">
-             <h3 className="text-xl font-bold text-slate-800 mb-2">{currentSource.title}</h3>
-             <a href={currentSource.url} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline text-sm mb-4 block break-all">
-               {currentSource.url}
-             </a>
-             <div className="bg-amber-50 p-4 rounded-lg text-amber-900 text-sm border border-amber-100 mb-4">
-               <strong className="block mb-1">Tip:</strong> Klik op de link om de website te bekijken en vul daarna de checklist hiernaast in.
-             </div>
-             
-             <div className="space-y-4">
-                <h4 className="font-semibold text-slate-700">Jouw notities:</h4>
-                <textarea
-                  className="w-full p-3 border border-slate-200 rounded-lg focus:ring-2 focus:ring-purple-500 focus:outline-none"
-                  rows={4}
-                  placeholder="Wat valt je op aan deze bron? Wat zeggen ze over de fabel?"
-                  value={currentSource.notes}
-                  onChange={(e) => updateEvaluation('notes', e.target.value)}
-                />
-             </div>
+    <section className="work-step">
+      <button type="button" className="quiet back-link" onClick={() => {
+        if (phase === 'conclusion') { setPhase('sources'); setActive(evaluations.length - 1); }
+        else if (active > 0) { setActive(active - 1); }
+        else onBack(evaluations, conclusion, verdict);
+      }}><ArrowLeft size={17} aria-hidden="true" /> {phase === 'conclusion' ? 'Terug naar de broncheck' : active > 0 ? 'Vorige bron' : 'Bronnen wijzigen'}</button>
+      <p className="eyebrow">Stap 3 van 4</p>
+      <h1 tabIndex={-1} ref={heading}>{phase === 'sources' ? 'Check je bronnen' : 'Trek je conclusie'}</h1>
+      <blockquote>‘{mythTitle}’</blockquote>
+      {phase === 'sources' ? (
+        <>
+          <div className="section-title split">
+            <div><h2>Bron {active + 1} van {evaluations.length}</h2><p>{checked} van {evaluations.length} beoordeeld</p></div>
+            <div className="source-tabs" aria-label="Kies een bron om te bekijken">{evaluations.map((item, index) => (
+              <button type="button" key={item.url} className="quiet" aria-pressed={index === active} onClick={() => { setActive(index); }}>Bron {index + 1}</button>
+            ))}</div>
           </div>
-        </div>
-
-        {/* Checklist */}
-        <div className="bg-white p-6 rounded-2xl shadow-lg border-t-4 border-purple-500">
-          <h3 className="text-xl font-bold text-slate-800 mb-2 flex items-center">
-            <ShieldCheck className="mr-2 text-purple-600" /> Betrouwbaarheids-Check
-          </h3>
-          <p className="text-sm text-slate-500 mb-6 flex items-start">
-            <Info size={16} className="mr-2 mt-0.5 flex-shrink-0" />
-            Vink aan wat klopt. Bij 2 of meer vinkjes springt de bron automatisch op 'Betrouwbaar'.
-          </p>
-          
-          <div className="space-y-6">
-            {/* Criteria 1: Author */}
-            <label className={`flex items-start space-x-3 cursor-pointer group p-3 rounded-lg border transition-colors ${currentSource.authorCheck ? 'bg-green-50 border-green-200' : 'border-transparent hover:bg-slate-50'}`}>
-              <div className="relative flex items-center">
-                <input 
-                  type="checkbox" 
-                  className="w-6 h-6 text-purple-600 rounded focus:ring-purple-500 border-gray-300 cursor-pointer"
-                  checked={currentSource.authorCheck}
-                  onChange={() => toggleCriteria('authorCheck')}
-                />
-              </div>
-              <div>
-                <span className="font-bold text-slate-800 flex items-center"><User size={18} className="mr-2 text-purple-500"/> Betrouwbare afzender</span>
-                <span className="text-sm text-slate-600 block mt-1">Vink aan als de schrijver een expert (arts, diëtist) of bekende organisatie is.</span>
-              </div>
-            </label>
-
-            {/* Criteria 2: Commercial */}
-            <label className={`flex items-start space-x-3 cursor-pointer group p-3 rounded-lg border transition-colors ${currentSource.commercialCheck ? 'bg-green-50 border-green-200' : 'border-transparent hover:bg-slate-50'}`}>
-              <div className="relative flex items-center">
-                <input 
-                  type="checkbox" 
-                  className="w-6 h-6 text-purple-600 rounded focus:ring-purple-500 border-gray-300 cursor-pointer"
-                  checked={currentSource.commercialCheck}
-                  onChange={() => toggleCriteria('commercialCheck')}
-                />
-              </div>
-              <div>
-                <span className="font-bold text-slate-800 flex items-center"><DollarSign size={18} className="mr-2 text-purple-500"/> Geen reclame</span>
-                <span className="text-sm text-slate-600 block mt-1">Vink aan als ze je <u>niets</u> proberen te verkopen (zoals pillen of een boek).</span>
-              </div>
-            </label>
-
-            {/* Criteria 3: Evidence */}
-            <label className={`flex items-start space-x-3 cursor-pointer group p-3 rounded-lg border transition-colors ${currentSource.evidenceCheck ? 'bg-green-50 border-green-200' : 'border-transparent hover:bg-slate-50'}`}>
-               <div className="relative flex items-center">
-                <input 
-                  type="checkbox" 
-                  className="w-6 h-6 text-purple-600 rounded focus:ring-purple-500 border-gray-300 cursor-pointer"
-                  checked={currentSource.evidenceCheck}
-                  onChange={() => toggleCriteria('evidenceCheck')}
-                />
-              </div>
-              <div>
-                <span className="font-bold text-slate-800 flex items-center"><FileText size={18} className="mr-2 text-purple-500"/> Met bewijs</span>
-                <span className="text-sm text-slate-600 block mt-1">Vink aan als er feiten of onderzoeken worden genoemd.</span>
-              </div>
-            </label>
-
-            <div className="pt-6 border-t border-slate-100">
-               <span className="font-semibold text-slate-800 block mb-3 text-center">Automatisch Oordeel:</span>
-               <div className="flex space-x-4">
-                 <button 
-                   onClick={() => updateEvaluation('isReliable', true)}
-                   className={`flex-1 py-4 px-4 rounded-xl flex flex-col items-center justify-center border-2 transition-all duration-300 ${currentSource.isReliable ? 'border-green-500 bg-green-100 text-green-800 shadow-md scale-105' : 'border-slate-200 text-slate-400 opacity-50'}`}
-                 >
-                   <ShieldCheck size={28} className="mb-2" />
-                   <span className="font-bold text-base">Betrouwbaar</span>
-                 </button>
-                 <button 
-                    onClick={() => updateEvaluation('isReliable', false)}
-                    className={`flex-1 py-4 px-4 rounded-xl flex flex-col items-center justify-center border-2 transition-all duration-300 ${!currentSource.isReliable ? 'border-amber-500 bg-amber-50 text-amber-800 shadow-md scale-105' : 'border-slate-200 text-slate-400 opacity-50'}`}
-                 >
-                   <ShieldAlert size={28} className="mb-2" />
-                   <span className="font-bold text-base">Twijfelachtig</span>
-                 </button>
-               </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Navigation / Final Conclusion Area */}
-      <div className="flex justify-between items-center pt-8 border-t border-slate-200">
-        <button 
-          onClick={handlePrev}
-          disabled={activeIndex === 0}
-          className="px-6 py-2 rounded-lg font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-0"
-        >
-          Vorige
-        </button>
-
-        {!allDone ? (
-          <button 
-            onClick={handleNext}
-            className="px-8 py-3 bg-slate-900 text-white rounded-xl font-bold hover:bg-slate-800 shadow-md"
-          >
-            Volgende Bron
-          </button>
-        ) : (
-          /* Conclusion Form when all sources are checked */
-          <div className="w-full mt-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
-            <div className="bg-purple-50 p-6 rounded-2xl border border-purple-100 mb-6">
-              <h2 className="text-2xl font-bold text-purple-900 mb-4 flex items-center">
-                <BookOpen className="mr-2" /> Jouw Conclusie
-              </h2>
-              <div className="mb-4">
-                <label className="block text-sm font-semibold text-purple-800 mb-2">De stelling "{mythTitle}" is:</label>
-                <div className="flex gap-4">
-                  {['FACT', 'FICTION', 'NUANCED'].map((v) => (
-                    <button
-                      key={v}
-                      onClick={() => setVerdict(v as any)}
-                      className={`flex-1 py-2 rounded-lg font-bold border-2 transition-colors ${verdict === v 
-                        ? 'bg-purple-600 border-purple-600 text-white' 
-                        : 'bg-white border-purple-200 text-purple-600 hover:bg-purple-50'}`}
-                    >
-                      {v === 'FACT' ? 'WAAR' : v === 'FICTION' ? 'NIET WAAR' : 'INGEWIKKELD'}
-                    </button>
-                  ))}
+          <div className="check-grid">
+            <article className="panel read-source">
+              <span className="myth-icon icon-apple"><ScanSearch size={22} aria-hidden="true" /></span>
+              <h3>{source.title}</h3>
+              <p>{source.snippet}</p>
+              <a className="source-open" href={source.url} target="_blank" rel="noopener noreferrer" aria-label={'Open bron: ' + source.title + ' (nieuw tabblad)'}>Open bron <ExternalLink size={16} aria-hidden="true" /><span className="sr-only"> (nieuw tabblad)</span></a>
+              <label>Wat zegt deze bron over de uitspraak?
+                <textarea rows={4} maxLength={420} value={source.notes} onChange={event => update({ notes: event.target.value })} placeholder="Noteer één zin in je eigen woorden. Als het er niet staat, schrijf dat op." />
+              </label>
+            </article>
+            <div className="panel">
+              <h3>Drie dingen om te checken</h3>
+              <p>Vink aan wat je hebt nagekeken. Het zijn geen punten: jij kiest of de bron bruikbaar is voor jouw vraag.</p>
+              <div className="check-list">{criteria.map(item => (
+                <label key={item.key}><input type="checkbox" checked={source[item.key]} onChange={event => update({ [item.key]: event.target.checked })} /><span><strong>{item.title}</strong><small>{item.body}</small></span></label>
+              ))}</div>
+              <fieldset className="judgment">
+                <legend>Wat vind jij van deze bron voor je onderzoek?</legend>
+                <div className="choice-row">
+                  {([['use','Bruikbaar'],['doubt','Ik twijfel']] as const).map(([value,label]) =>
+                    <label className="choice" key={value}><input name="source-judgment" type="radio" checked={source.judgment === value} onChange={() => update({ judgment: value })} /><span>{label}</span></label>)}
                 </div>
-              </div>
-              <label className="block text-sm font-semibold text-purple-800 mb-2">Waarom? (Gebruik je notities)</label>
-              <textarea
-                value={finalConclusion}
-                onChange={(e) => setFinalConclusion(e.target.value)}
-                className="w-full p-4 border border-purple-200 rounded-xl focus:ring-2 focus:ring-purple-500 outline-none min-h-[100px]"
-                placeholder="Schrijf hier je conclusie..."
-              />
-            </div>
-            <div className="flex justify-end">
-               <button 
-                onClick={handleSubmit}
-                disabled={!finalConclusion.trim()}
-                className="bg-gradient-to-r from-pink-500 to-rose-500 text-white font-bold py-4 px-10 rounded-full shadow-xl hover:shadow-2xl hover:scale-105 transition-all disabled:opacity-50 disabled:hover:scale-100"
-              >
-                Maak mijn Poster!
-              </button>
+              </fieldset>
             </div>
           </div>
-        )}
-      </div>
-    </div>
+          <details className="panel practice">
+            <summary><HelpCircle size={20} aria-hidden="true" /> Oefen eerst met 2 snelle vragen <ChevronDown className="summary-chevron" size={16} aria-hidden="true" /></summary>
+            {prompts.map((prompt, index) => (
+              <fieldset className="practice-question" key={prompt.question}>
+                <legend>{index + 1}. {prompt.question}</legend>
+                <div className="practice-answers">{prompt.answers.map((answer, answerIndex) => (
+                  <button type="button" key={answer} className="quiet" aria-pressed={answers[index] === answerIndex} onClick={() => setAnswers(current => ({ ...current, [index]: answerIndex }))}>{answer}</button>
+                ))}</div>
+                <p role="status" className={answers[index] === undefined ? 'sr-only' : 'notice'}>{answers[index] === undefined ? '' : (answers[index] === prompt.correct ? 'Goed. ' : 'Kijk nog eens. ') + prompt.feedback}</p>
+              </fieldset>
+            ))}
+          </details>
+          <div className="actions-footer">
+            {!source.judgment && <p>Kies eerst ‘Bruikbaar’ of ‘Ik twijfel’.</p>}
+            <button type="button" className="primary" disabled={!source.judgment} onClick={() => {
+              const next = evaluations.findIndex((item, index) => index > active && !item.judgment);
+              const incomplete = evaluations.findIndex(item => !item.judgment);
+              if (next >= 0) setActive(next);
+              else if (incomplete >= 0) setActive(incomplete);
+              else setPhase('conclusion');
+
+            }}>{checked === evaluations.length ? 'Schrijf je conclusie' : 'Volgende bron'} <ArrowRight size={17} aria-hidden="true" /></button>
+          </div>
+        </>
+      ) : (
+        <div className="conclusion-grid">
+          <div className="panel">
+            <h2><BookOpen size={20} aria-hidden="true" /> Wat zeggen je bronnen?</h2>
+            <ol className="note-list">{evaluations.map(item => (
+              <li key={item.url}><strong>{item.title}</strong><span>{item.judgment === 'use' ? 'Bruikbaar' : 'Ik twijfel'}</span><p>{item.notes || 'Geen notitie gemaakt.'}</p></li>
+            ))}</ol>
+          </div>
+          <form className="panel" onSubmit={event => { event.preventDefault(); if (verdict && conclusion.trim()) onComplete(evaluations, conclusion.trim(), verdict); }}>
+            <fieldset className="judgment">
+              <legend>Wat is je oordeel over de uitspraak?</legend>
+              <div className="choice-row">{verdicts.map(option => <label key={option.value} className="choice">
+                <input type="radio" name="verdict" checked={verdict === option.value} onChange={() => setVerdict(option.value)} /><span>{option.label}</span>
+              </label>)}</div>
+            </fieldset>
+            <label>Leg uit waarom
+              <textarea rows={5} maxLength={360} required value={conclusion} onChange={event => setConclusion(event.target.value)} placeholder="Ik denk dat de uitspraak …, omdat bron 1 … en bron 2 …" />
+            </label>
+            <p className="subtle">Noem wat je bronnen zeggen. Je mag ook uitleggen wat nog onzeker is.</p>
+            <button type="submit" className="primary" disabled={!conclusion.trim() || !verdict}>Maak je poster <ArrowRight size={17} aria-hidden="true" /></button>
+          </form>
+        </div>
+      )}
+    </section>
   );
 };

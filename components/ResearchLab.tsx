@@ -1,202 +1,92 @@
-import React, { useState, useEffect } from 'react';
-import { Myth, GroundingSource } from '../types';
-import { searchMythTopic } from '../services/geminiService';
-import { Search, Loader2, ExternalLink, PlusCircle, CheckCircle2, Link as LinkIcon, Plus } from 'lucide-react';
+import React, { useState } from 'react';
+import { ArrowLeft, ArrowRight, Check, ExternalLink, Link2, Plus, Search } from 'lucide-react';
+import { GroundingSource, Myth } from '../types';
+import { STARTERS, cleanSourceURL, sourceKey } from '../services/researchData';
 
 interface ResearchLabProps {
   myth: Myth;
-  onContinue: (summary: string, sources: GroundingSource[]) => void;
+  initialSources: GroundingSource[];
+  onContinue: (sources: GroundingSource[]) => void;
+  onBack: () => void;
 }
 
-export const ResearchLab: React.FC<ResearchLabProps> = ({ myth, onContinue }) => {
-  const [loading, setLoading] = useState(false);
-  const [summary, setSummary] = useState('');
-  const [sources, setSources] = useState<GroundingSource[]>([]);
-  const [selectedSources, setSelectedSources] = useState<GroundingSource[]>([]);
-  const [hasSearched, setHasSearched] = useState(false);
+export const ResearchLab: React.FC<ResearchLabProps> = ({ myth, initialSources, onContinue, onBack }) => {
+  const starters = STARTERS[myth.id] ?? [];
+  const [sources, setSources] = useState<GroundingSource[]>(() => [
+    ...starters,
+    ...initialSources.filter(source => !starters.some(starter => sourceKey(starter.url) === sourceKey(source.url))),
+  ]);
+  const [chosen, setChosen] = useState(initialSources);
+  const [adding, setAdding] = useState(false);
+  const [confirmBack, setConfirmBack] = useState(false);
+  const [title, setTitle] = useState('');
+  const [url, setUrl] = useState('');
+  const [notice, setNotice] = useState<{ text: string; error?: boolean }>();
 
-  // State for adding custom source
-  const [isAddingSource, setIsAddingSource] = useState(false);
-  const [customTitle, setCustomTitle] = useState('');
-  const [customUrl, setCustomUrl] = useState('');
-
-  // Auto-search on mount to guide the user immediately
-  useEffect(() => {
-    handleSearch();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const handleSearch = async () => {
-    setLoading(true);
-    const result = await searchMythTopic(myth.title);
-    setSummary(result.summary);
-    setSources(result.sources);
-    setLoading(false);
-    setHasSearched(true);
-  };
-
-  const toggleSource = (source: GroundingSource) => {
-    if (selectedSources.find(s => s.url === source.url)) {
-      setSelectedSources(selectedSources.filter(s => s.url !== source.url));
+  const toggle = (source: GroundingSource) => {
+    const key = sourceKey(source.url);
+    if (chosen.some(item => sourceKey(item.url) === key)) {
+      setChosen(chosen.filter(item => sourceKey(item.url) !== key));
+      setNotice(undefined);
+    } else if (chosen.length < 2) {
+      setChosen([...chosen, source]);
+      setNotice(undefined);
     } else {
-      if (selectedSources.length < 2) {
-        setSelectedSources([...selectedSources, source]);
-      } else {
-        alert("Je hebt al 2 bronnen gekozen. Verwijder er eerst eentje als je wilt wisselen.");
-      }
+      setNotice({ text: 'Je hebt al twee bronnen. Klik bij één gekozen bron op ‘Gekozen’ om te wisselen.', error: true });
     }
   };
 
-  const handleAddCustomSource = () => {
-    if (!customTitle.trim() || !customUrl.trim()) return;
-
-    let formattedUrl = customUrl.trim();
-    if (!formattedUrl.startsWith('http')) {
-        formattedUrl = `https://${formattedUrl}`;
-    }
-
-    const newSource: GroundingSource = {
-        title: customTitle,
-        url: formattedUrl,
-        snippet: 'Handmatig toegevoegde bron.'
-    };
-
-    setSources([...sources, newSource]);
-    // Automatically select the new source for convenience, if possible
-    if (selectedSources.length < 2) {
-        setSelectedSources([...selectedSources, newSource]);
-    }
-    
-    setCustomTitle('');
-    setCustomUrl('');
-    setIsAddingSource(false);
+  const add = (event: React.FormEvent) => {
+    event.preventDefault();
+    const href = cleanSourceURL(url);
+    if (!title.trim() || !href) { setNotice({ text: 'Vul een titel en een geldig webadres in, bijvoorbeeld voorbeelden.nl/artikel.', error: true }); return; }
+    if (sources.some(source => sourceKey(source.url) === sourceKey(href))) { setNotice({ text: 'Deze link staat al in je lijst. Je kunt die bron hieronder kiezen.', error: true }); return; }
+    const source = { title: title.trim(), url: href, snippet: 'Zelf gevonden' };
+    setSources([...sources, source]);
+    if (chosen.length < 2) setChosen([...chosen, source]);
+    setTitle(''); setUrl(''); setAdding(false);
+    setNotice({ text: chosen.length < 2 ? 'Bron toegevoegd en gekozen.' : 'Bron toegevoegd. Maak eerst één plek vrij als je hem wilt gebruiken.' });
   };
 
   return (
-    <div className="max-w-4xl mx-auto p-6 space-y-8">
-      <div className="bg-white rounded-2xl p-8 shadow-sm border border-slate-100">
-        <h2 className="text-2xl font-bold text-slate-800 mb-2">Stap 1: Informatie Verzamelen</h2>
-        <p className="text-slate-600 mb-6">We zoeken online naar informatie over: <span className="font-semibold text-purple-600">"{myth.title}"</span></p>
-
-        {loading ? (
-          <div className="flex flex-col items-center justify-center py-12 space-y-4">
-            <Loader2 className="animate-spin text-purple-600" size={48} />
-            <p className="text-slate-500 animate-pulse">De AI-detective zoekt naar bewijs...</p>
-          </div>
-        ) : hasSearched ? (
-          <div className="space-y-6">
-            <div className="bg-blue-50 p-6 rounded-xl border border-blue-100">
-              <h3 className="font-bold text-blue-900 mb-2 flex items-center">
-                <Search size={20} className="mr-2" />
-                Samenvatting van zoekresultaten
-              </h3>
-              <p className="text-blue-800 leading-relaxed">{summary}</p>
-            </div>
-
-            <div>
-              <h3 className="font-bold text-slate-800 mb-4">Gevonden Bronnen</h3>
-              <p className="text-sm text-slate-500 mb-4">Kies <span className="font-bold">2 bronnen</span> die je wilt controleren op betrouwbaarheid. Werken de links niet? Voeg dan zelf een bron toe.</p>
-              
-              <div className="grid gap-4">
-                {sources.length > 0 ? sources.map((source, idx) => {
-                  const isSelected = !!selectedSources.find(s => s.url === source.url);
-                  return (
-                    <div 
-                      key={idx} 
-                      className={`flex flex-col md:flex-row md:items-center justify-between p-4 rounded-xl border transition-all ${isSelected ? 'border-green-500 bg-green-50 ring-1 ring-green-500' : 'border-slate-200 bg-white hover:border-purple-200'}`}
-                    >
-                      <div className="flex-1 mb-3 md:mb-0 mr-4">
-                        <h4 className="font-semibold text-slate-900 line-clamp-1">{source.title}</h4>
-                        <a href={source.url} target="_blank" rel="noopener noreferrer" className="text-xs text-blue-600 hover:underline flex items-center mt-1 w-fit">
-                          <LinkIcon size={12} className="mr-1" /> {source.url} <ExternalLink size={12} className="ml-1" />
-                        </a>
-                      </div>
-                      <button
-                        onClick={() => toggleSource(source)}
-                        className={`flex items-center justify-center px-4 py-2 rounded-lg font-medium text-sm transition-colors ${isSelected ? 'bg-green-600 text-white hover:bg-green-700' : 'bg-white border-2 border-slate-200 text-slate-600 hover:border-purple-400 hover:text-purple-600'}`}
-                      >
-                        {isSelected ? (
-                          <><CheckCircle2 size={16} className="mr-2" /> Geselecteerd</>
-                        ) : (
-                          <><PlusCircle size={16} className="mr-2" /> Selecteren</>
-                        )}
-                      </button>
-                    </div>
-                  );
-                }) : (
-                  <p className="text-slate-500 italic">Geen bronnen gevonden.</p>
-                )}
-              </div>
-
-              {/* Manual Add Source Section */}
-              <div className="mt-6 pt-6 border-t border-slate-100">
-                {!isAddingSource ? (
-                    <button 
-                        onClick={() => setIsAddingSource(true)}
-                        className="flex items-center text-purple-600 font-bold hover:text-purple-700 hover:underline transition-colors"
-                    >
-                        <Plus size={18} className="mr-2" /> Ik wil zelf een andere bron toevoegen
-                    </button>
-                ) : (
-                    <div className="bg-slate-50 p-5 rounded-xl border border-slate-200 animate-in fade-in slide-in-from-top-2">
-                        <h4 className="font-bold text-slate-800 mb-4 text-sm flex items-center">
-                            <PlusCircle size={16} className="mr-2 text-purple-600"/> Zelf een bron toevoegen
-                        </h4>
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
-                            <div>
-                                <label className="block text-xs font-semibold text-slate-500 mb-1">Titel van de website / artikel</label>
-                                <input 
-                                    type="text"
-                                    placeholder="Bijv: Nu.nl artikel over vetten" 
-                                    className="w-full p-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-purple-500 outline-none"
-                                    value={customTitle}
-                                    onChange={e => setCustomTitle(e.target.value)}
-                                />
-                            </div>
-                            <div>
-                                <label className="block text-xs font-semibold text-slate-500 mb-1">Link (URL)</label>
-                                <input 
-                                    type="text"
-                                    placeholder="www.voorbeeld.nl" 
-                                    className="w-full p-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-purple-500 outline-none"
-                                    value={customUrl}
-                                    onChange={e => setCustomUrl(e.target.value)}
-                                />
-                            </div>
-                        </div>
-                        <div className="flex gap-3">
-                            <button 
-                                onClick={handleAddCustomSource} 
-                                disabled={!customTitle || !customUrl}
-                                className="bg-purple-600 text-white px-5 py-2 rounded-lg text-sm font-bold hover:bg-purple-700 disabled:opacity-50"
-                            >
-                                Toevoegen
-                            </button>
-                            <button 
-                                onClick={() => setIsAddingSource(false)} 
-                                className="text-slate-500 px-4 py-2 text-sm hover:text-slate-700"
-                            >
-                                Annuleren
-                            </button>
-                        </div>
-                    </div>
-                )}
-              </div>
-
-            </div>
-
-            <div className="flex justify-end pt-6">
-              <button
-                disabled={selectedSources.length < 2}
-                onClick={() => onContinue(summary, selectedSources)}
-                className="bg-gradient-to-r from-purple-600 to-pink-600 text-white font-bold py-3 px-8 rounded-full shadow-lg hover:shadow-xl disabled:opacity-50 disabled:cursor-not-allowed transform hover:-translate-y-1 transition-all"
-              >
-                Door naar de Betrouwbaarheids-Check
-              </button>
-            </div>
-          </div>
-        ) : null}
+    <section className="work-step">
+      <button type="button" className="quiet back-link" onClick={() => chosen.length || initialSources.length ? setConfirmBack(true) : onBack()}><ArrowLeft size={17} aria-hidden="true" /> Terug naar de missies</button>
+      {confirmBack && <div className="callout confirm-back" role="region" aria-label="Andere missie kiezen"><div><strong>Andere missie kiezen?</strong><p>Je bronkeuze en notities van deze missie worden gewist.</p><div className="button-row"><button type="button" className="quiet" onClick={onBack}>Ja, kies een andere missie</button><button type="button" className="quiet" onClick={() => setConfirmBack(false)}>Annuleren</button></div></div></div>}
+      <p className="eyebrow">Stap 2 van 4</p>
+      <h1 tabIndex={-1}>Verzamel twee bronnen</h1>
+      <blockquote>‘{myth.title}’</blockquote>
+      <p className="lead compact">Open een bron en kijk of die helpt bij deze uitspraak. Gebruik de startlinks of voeg je eigen vondst toe.</p>
+      {initialSources.length > 0 && <p className="subtle">Wissel je een bron? Check dan daarna of je conclusie en poster nog passen.</p>}
+      <div className="callout"><Search size={20} aria-hidden="true" /><div><strong>Waar let je op?</strong><p>{myth.question}</p></div></div>
+      <div className="section-title split"><div><h2>Startlinks</h2><p>Probeer twee verschillende afzenders te kiezen.</p></div><span className="selection-count" aria-live="polite">{chosen.length} van 2 gekozen</span></div>
+      <div className="source-list">
+        {sources.map(source => {
+          const selected = chosen.some(item => sourceKey(item.url) === sourceKey(source.url));
+          return <article className={'source-row ' + (selected ? 'selected' : '')} key={sourceKey(source.url)}>
+            <div className="source-icon"><Link2 size={21} aria-hidden="true" /></div>
+            <div className="source-meta"><h3>{source.title}</h3><p>{source.snippet}</p><a href={source.url} target="_blank" rel="noopener noreferrer" aria-label={'Open bron: ' + source.title + ' (nieuw tabblad)'}>Open bron <ExternalLink size={14} aria-hidden="true" /><span className="sr-only"> (nieuw tabblad)</span></a></div>
+            <button type="button" className="pick" aria-pressed={selected} aria-label={(selected ? 'Gekozen: ' : 'Kies als bron: ') + source.title} onClick={() => toggle(source)}>
+              {selected ? <Check size={16} aria-hidden="true" /> : <Plus size={16} aria-hidden="true" />}{selected ? 'Gekozen' : 'Kies bron'}
+            </button>
+          </article>;
+        })}
       </div>
-    </div>
+      <div className="panel own-source">
+        <h2>Zelf iets gevonden?</h2>
+        <p>Zoekterm om te proberen: <strong>{myth.search}</strong></p>
+        {adding ? (
+          <form onSubmit={add} className="add-form">
+            <label>Titel van de bron<input maxLength={100} value={title} onChange={event => setTitle(event.target.value)} required autoFocus /></label>
+            <label>Link naar de bron<input inputMode="url" maxLength={400} value={url} onChange={event => setUrl(event.target.value)} required placeholder="www.voorbeeld.nl/artikel" /></label>
+            <div className="button-row"><button type="submit" className="primary">Voeg bron toe</button><button type="button" className="quiet" onClick={() => { setAdding(false); setNotice(undefined); }}>Annuleren</button></div>
+          </form>
+        ) : <button type="button" className="quiet" onClick={() => { setAdding(true); setNotice(undefined); }}><Plus size={17} aria-hidden="true" /> Voeg een bron toe</button>}
+        <p role="status" aria-live="polite" className={notice?.error ? 'notice error' : notice ? 'notice' : 'sr-only'}>{notice?.text}</p>
+      </div>
+      <div className="actions-footer">
+        {chosen.length < 2 && <p>Kies eerst twee bronnen om verder te gaan.</p>}
+        <button type="button" className="primary" disabled={chosen.length !== 2} onClick={() => onContinue(chosen)}>Check de bronnen <ArrowRight size={17} aria-hidden="true" /></button>
+      </div>
+    </section>
   );
 };

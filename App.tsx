@@ -1,111 +1,127 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { LayoutGrid, ChevronDown, Microscope } from 'lucide-react';
 import { MythSelection } from './components/MythSelection';
 import { ResearchLab } from './components/ResearchLab';
 import { SourceChecker } from './components/SourceChecker';
 import { PosterStudio } from './components/PosterStudio';
-import { AppStep, Myth, ResearchState, GroundingSource, EvaluatedSource } from './types';
-import { Microscope } from 'lucide-react';
+import { AppStep, Myth, ResearchState, GroundingSource, EvaluatedSource, PosterDraft, Verdict } from './types';
+import './style.css';
 
 const INITIAL_STATE: ResearchState = {
   selectedMyth: null,
-  searchSummary: '',
   searchResults: [],
   evaluatedSources: [],
   finalConclusion: '',
   verdict: null,
 };
 
+const STEPS = [
+  { key: AppStep.SELECTION, label: 'Kies' },
+  { key: AppStep.RESEARCH, label: 'Verzamel' },
+  { key: AppStep.EVALUATION, label: 'Check' },
+  { key: AppStep.POSTER, label: 'Maak poster' },
+];
+
+const SCHOOL_APPS = [
+  ['AI-werkplaats', 'https://citadel-ai-werkplaats.netlify.app/'],
+  ['Internet Detective', 'https://internet-detective.netlify.app/'],
+  ['Boekenkiezer', 'https://boekenkiezerds.netlify.app/'],
+  ['Voedselfabels', 'https://voedselfabels.netlify.app/'],
+  ['Biologie Bingo', 'https://bingovertering.netlify.app/'],
+  ['Mens & Natuur', 'https://mens-en-natuur.nl/'],
+];
+
 const App: React.FC = () => {
-  const [currentStep, setCurrentStep] = useState<AppStep>(AppStep.SELECTION);
-  const [researchState, setResearchState] = useState<ResearchState>(INITIAL_STATE);
+  const [step, setStep] = useState(AppStep.SELECTION);
+  const [research, setResearch] = useState<ResearchState>(INITIAL_STATE);
+  const [poster, setPoster] = useState<PosterDraft>({ headline: '', facts: ['', '', ''], tip: '', label: '' });
+  const [showConclusion, setShowConclusion] = useState(false);
+  const mainRef = useRef<HTMLElement>(null);
+  const firstRender = useRef(true);
+  const menuRef = useRef<HTMLDetailsElement>(null);
 
-  const handleSelectMyth = (myth: Myth) => {
-    setResearchState({ ...INITIAL_STATE, selectedMyth: myth });
-    setCurrentStep(AppStep.RESEARCH);
+  useEffect(() => {
+    if (firstRender.current) { firstRender.current = false; return; }
+    window.scrollTo({ top: 0 });
+    mainRef.current?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true });
+  }, [step]);
+
+  useEffect(() => {
+    const closeOutside = (event: PointerEvent) => {
+      if (!(event.target instanceof Node)) return;
+      if (menuRef.current?.open && !menuRef.current.contains(event.target)) menuRef.current.open = false;
+    };
+    document.addEventListener('pointerdown', closeOutside);
+    return () => document.removeEventListener('pointerdown', closeOutside);
+  }, []);
+
+  const reset = () => {
+    setResearch(INITIAL_STATE);
+    setStep(AppStep.SELECTION);
+  };
+  const select = (myth: Myth) => {
+    setResearch({ ...INITIAL_STATE, selectedMyth: myth });
+    setPoster({ headline: myth.title, facts: ['', '', ''], tip: '', label: '' });
+    setStep(AppStep.RESEARCH);
+  };
+  const researchComplete = (sources: GroundingSource[]) => {
+    setResearch(previous => {
+      const changed = previous.searchResults.some((source, i) => sources[i]?.url !== source.url);
+      return { ...previous, searchResults: sources, finalConclusion: changed ? '' : previous.finalConclusion, verdict: changed ? null : previous.verdict };
+    });
+    setShowConclusion(false);
+    setStep(AppStep.EVALUATION);
+  };
+  const evaluationComplete = (evaluated: EvaluatedSource[], finalConclusion: string, verdict: Verdict) => {
+    setResearch(previous => ({ ...previous, evaluatedSources: evaluated, finalConclusion, verdict }));
+    setStep(AppStep.POSTER);
   };
 
-  const handleResearchComplete = (summary: string, sources: GroundingSource[]) => {
-    setResearchState(prev => ({
-      ...prev,
-      searchSummary: summary,
-      searchResults: sources
-    }));
-    setCurrentStep(AppStep.EVALUATION);
-  };
-
-  const handleEvaluationComplete = (evaluated: EvaluatedSource[], conclusion: string, verdict: 'FACT' | 'FICTION' | 'NUANCED') => {
-    setResearchState(prev => ({
-      ...prev,
-      evaluatedSources: evaluated,
-      finalConclusion: conclusion,
-      verdict: verdict
-    }));
-    setCurrentStep(AppStep.POSTER);
-  };
-
-  const handleReset = () => {
-    setResearchState(INITIAL_STATE);
-    setCurrentStep(AppStep.SELECTION);
-  };
+  const current = STEPS.findIndex(item => item.key === step);
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col">
-      {/* Header */}
-      <header className="bg-white border-b border-slate-200 sticky top-0 z-50">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-          <div className="flex items-center space-x-3 cursor-pointer" onClick={handleReset}>
-            <div className="bg-purple-600 p-2 rounded-lg text-white">
-                <Microscope size={24} />
-            </div>
-            <h1 className="text-xl font-display font-bold text-slate-900 tracking-tight">
-              Ontmasker <span className="text-purple-600">De Voedselfabel</span>
-            </h1>
-          </div>
-          
-          <nav className="hidden md:flex items-center space-x-8 text-sm font-medium text-slate-500">
-            <span className={`${currentStep === AppStep.SELECTION ? 'text-purple-600' : ''}`}>1. Kies Fabel</span>
-            <span className={`${currentStep === AppStep.RESEARCH ? 'text-purple-600' : ''}`}>2. Onderzoek</span>
-            <span className={`${currentStep === AppStep.EVALUATION ? 'text-purple-600' : ''}`}>3. Check Betrouwbaarheid</span>
-            <span className={`${currentStep === AppStep.POSTER ? 'text-purple-600' : ''}`}>4. Poster</span>
-          </nav>
+    <div className="app-shell">
+      <a className="skip" href="#inhoud">Naar de inhoud</a>
+      <header className="site-header">
+        <div className="shell header-layout">
+          <div className="brand"><span className="brand-icon"><Microscope size={23} aria-hidden="true" /></span><span>Voedselfabels<small>BRONNENLAB</small></span></div>
+          <details className="school-menu" ref={menuRef} onKeyDown={event => {
+            if (event.key === 'Escape' && event.currentTarget.open) {
+              event.currentTarget.open = false;
+              event.currentTarget.querySelector('summary')?.focus();
+              event.stopPropagation();
+            }
+          }}>
+            <summary><LayoutGrid size={17} aria-hidden="true" /> Schoolapps <ChevronDown size={16} aria-hidden="true" /></summary>
+            <nav aria-label="Schoolapps"><ul>{SCHOOL_APPS.map(([title, href]) =>
+              <li key={title}><a href={href} aria-current={title === 'Voedselfabels' ? 'page' : undefined}>{title}</a></li>)}</ul></nav>
+          </details>
         </div>
       </header>
-
-      {/* Main Content */}
-      <main className="flex-1 overflow-y-auto py-8">
-        {currentStep === AppStep.SELECTION && (
-          <MythSelection onSelect={handleSelectMyth} />
+      <nav className="progress-wrap" aria-label="Stappen in het onderzoek">
+        <ol className="shell progress">{STEPS.map((item, index) => (
+          <li key={item.key} aria-current={index === current ? 'step' : undefined} className={index < current ? 'done' : ''}>
+            <span className="step-number">{index + 1}</span><span>{item.label}</span>
+          </li>
+        ))}</ol>
+      </nav>
+      <main id="inhoud" className="shell main" ref={mainRef}>
+        {step === AppStep.SELECTION && <MythSelection onSelect={select} />}
+        {step === AppStep.RESEARCH && research.selectedMyth && (
+          <ResearchLab myth={research.selectedMyth} initialSources={research.searchResults} onContinue={researchComplete} onBack={reset} />
         )}
-        
-        {currentStep === AppStep.RESEARCH && researchState.selectedMyth && (
-          <ResearchLab 
-            myth={researchState.selectedMyth} 
-            onContinue={handleResearchComplete} 
-          />
+        {step === AppStep.EVALUATION && research.selectedMyth && (
+          <SourceChecker selectedSources={research.searchResults} mythTitle={research.selectedMyth.title} onComplete={evaluationComplete}
+            initialEvaluations={research.evaluatedSources} showConclusion={showConclusion} initialConclusion={research.finalConclusion} initialVerdict={research.verdict}
+            onBack={(evaluated, finalConclusion, verdict) => {
+              setResearch(previous => ({ ...previous, evaluatedSources: evaluated, finalConclusion, verdict }));
+              setStep(AppStep.RESEARCH);
+            }} />
         )}
-
-        {currentStep === AppStep.EVALUATION && researchState.selectedMyth && (
-          <SourceChecker 
-            selectedSources={researchState.searchResults}
-            mythTitle={researchState.selectedMyth.title}
-            onComplete={handleEvaluationComplete}
-          />
-        )}
-
-        {currentStep === AppStep.POSTER && (
-          <PosterStudio 
-            state={researchState} 
-            onReset={handleReset} 
-          />
-        )}
+        {step === AppStep.POSTER && <PosterStudio state={research} draft={poster} onDraftChange={setPoster} onReset={reset} onBack={() => { setShowConclusion(true); setStep(AppStep.EVALUATION); }} />}
       </main>
-
-       {/* Footer */}
-       <footer className="bg-white border-t border-slate-100 py-6 text-center text-slate-400 text-sm">
-         <p>© {new Date().getFullYear()} Voedselfabel Project - Onderwijs Tool</p>
-       </footer>
+      <footer className="site-footer"><div className="shell">Lesmateriaal · Onderzoek uitspraken, geef geen persoonlijk voedingsadvies. Je werk wordt niet online opgeslagen.</div></footer>
     </div>
   );
 };
-
 export default App;
